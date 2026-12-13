@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rom-definition version="1.0">
+    <rom type="cartridge" title="Mode 7 ground tech demo" version="1.0" />
+    <binary path="obj/Mode7Ground.vbin" />
+    <textures>
+        <texture path="obj/TerrainPatches.vtex" />
+        <texture path="obj/Background.vtex" />
+    </textures>
+    <sounds />
+</rom-definition>
