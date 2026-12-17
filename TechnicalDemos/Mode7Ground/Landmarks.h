@@ -1,6 +1,14 @@
-// Entry points for preparing and drawing the upright scenery.
-#ifndef LANDMARKS_H
-#define LANDMARKS_H
+// *********************************************************
+    // start include guard
+    #ifndef LANDMARKS_H
+    #define LANDMARKS_H
+// *********************************************************
+
+
+// =========================================================
+//      DEFINITIONS FOR LANDMARKS
+// =========================================================
+
 
 #define LandmarkTypeCount (RegionLookout - RegionLighthouse + 1) // One entry per marker type.
 
@@ -32,6 +40,12 @@ enum LandmarkRegions
     RegionLandmarkShadow = 23 // Shared feathered shadow under landmarks.
 };
 
+
+// =========================================================
+//      DATA TYPES FOR LANDMARKS
+// =========================================================
+
+
 // Cached projection dimensions for a sprite type, shared by every placement.
 struct LandmarkSize
 {
@@ -49,6 +63,12 @@ struct ProjectedLandmark
     float Depth;      // Camera-space depth for sprite sorting and shadow projection.
 };
 
+
+// =========================================================
+//      FUNCTIONS THAT PREPARE AND DRAW LANDMARKS
+// =========================================================
+
+
 // Cache dimensions by type and define the sprite and shadow atlas regions.
 void PrepareLandmarkSizes();
 void DefineLandmarkRegions();
@@ -58,4 +78,8 @@ void CollectLandmarks();
 void DrawLandmarkShadows();
 void DrawLandmarks();
 
-#endif
+
+// *********************************************************
+    // end include guard
+    #endif
+// *********************************************************

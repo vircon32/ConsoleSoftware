@@ -1,107 +1,22 @@
-// Mode 7 ground tech demo for Vircon32
-//
-// The ground is a flat tilemap. Project its nearby cells as overlapping
-// textured ellipses in map order, then sample distant ground one screen row at a time.
-// The sky scrolls in layers. Upright sprites and soft shadows share ground anchors.
-// Each camera view uses one position and heading and takes two console frames to draw.
+// *********************************************************
+    // include Vircon32 standard headers
+    #include "video.h"
+    #include "input.h"
+    #include "time.h"
+    #include "math.h"
+    #include "misc.h"
 
-#include "video.h"
-#include "input.h"
-#include "time.h"
-#include "math.h"
-#include "misc.h"
-#include "Mode7Ground.h"
+    // include project files
+    #include "Mode7Ground.h"
+    #include "IslandMap.c"
+    #include "Landmarks.c"
+// *********************************************************
 
-// The Vircon32 compiler builds the complete program from this source file.
-#include "IslandMap.c"
-#include "Landmarks.c"
 
-// -----------------------------------------------------------------------------
-// Render settings
-// -----------------------------------------------------------------------------
+// =========================================================
+//      GLOBAL VARIABLES FOR STATE
+// =========================================================
 
-#define texture_size 1024      // Width of each row of the background atlas, in texels.
-#define IslandPanoramaWidth (2 * texture_size) // Two atlas rows form one island panorama.
-#define IslandAtlasRowStride 74                // Distance between the two island strips in texels.
-
-// Allow overlapping ellipses to reach into the rows covered by scanlines.
-#define GroundFirstPatchRow 156      // First row with full patch coverage.
-#define GroundLastPatchDepth 29.9409 // Depth limit with room for overlapping ellipses.
-#define GroundBlendRows 6           // Rows over which scanlines fade out over patches.
-#define HorizonSampleWidth 2        // Horizontal sample step before distance adjustments.
-#define HorizonFirstScanline (Horizon + 5) // First row sampled from the map after the sea gradient begins.
-#define HorizonScanlineCount (GroundFirstPatchRow + GroundBlendRows - HorizonFirstScanline) // Height of the sampled band.
-#define HorizonGrainPeriodX screen_width // Width and horizontal repeat of the grain masks.
-#define HorizonGrainSideScale 8.0 // Mask texels per world unit of sideways travel.
-
-// Patch sizes and texture regions.
-#define NearDepth 1.85              // Closest patch center admitted before projection.
-#define SplatRadius 0.84            // Ground disk radius in tile units.
-#define PatchDrawScale 1.10         // Fixed multiplier for the two projected radii.
-#define DrawCropScaleArea 12.0      // Crop large patches above this product of X and Y scales.
-#define CropPatchScaleArea 2.8      // Apply fractional Y placement below this scale product.
-#define PhaseRegionStride 8         // Region slots reserved for each vertical hotspot shift.
-#define MaxPhaseShift 8             // Maximum vertical hotspot shift in texels.
-#define SplatAtlasStride 72         // Horizontal spacing between material patches in the atlas.
-#define FirstSplatHotspotU 36       // Horizontal hotspot of the first material patch.
-#define SplatHotspotV 18            // Shared vertical hotspot of the base material patches.
-#define SplatHalfWidth 31           // Nontransparent horizontal extent in TerrainPatches.png.
-#define SplatHalfHeight 15          // Nontransparent vertical extent in TerrainPatches.png.
-
-// Patch buffer and work split.
-#define MaxPatches 1250             // Capacity of the visible-patch buffer.
-#define PatchesInFirstCycle 820     // Yield after this many patches to balance CPU work.
-
-// -----------------------------------------------------------------------------
-// Types
-// -----------------------------------------------------------------------------
-
-// Additional regions in the terrain atlas, after the base material regions.
-enum TerrainPatchRegions
-{
-    RegionCroppedPatch = 32, // Scratch region for large patches clipped to the screen.
-    RegionFirstPhase = 64    // First group of regions with shifted hotspots.
-};
-
-// Panorama and distant ground regions in the background atlas.
-enum BackgroundRegions
-{
-    RegionPanorama = 10,     // Scratch region for a wrapped panorama segment.
-    RegionGroundTexel = 19,  // Gray texel tinted by the scanline palette.
-    RegionSeaGradient,      // Short vertical gradient at the horizon.
-    RegionHorizonGrain      // Scratch region for a wrapped grain mask.
-};
-
-// A projected ellipse ready for the GPU. Assembly walks this six-word layout.
-struct Patch
-{
-    int X, Y;               // Screen coordinates of the projected ellipse center.
-    int Region;             // Atlas region for this tile's material and vertical phase.
-    float ScaleX, ScaleY;   // Draw scales along the texture axes before rotation.
-    float Angle;            // Orientation of the major axis in radians.
-};
-
-// A point on the world ground plane, used for corners of the visible tile area.
-struct Point
-{
-    float X, Z;
-};
-
-// A clipping vertex relative to the patch hotspot, in texture pixels.
-struct Texel
-{
-    float U, V;
-};
-
-// Inclusive interval of horizontal sample indices after clipping to the map.
-struct SampleRange
-{
-    float First, Last;
-};
-
-// -----------------------------------------------------------------------------
-// Global state
-// -----------------------------------------------------------------------------
 
 // The clipper alternates these buffers after each viewport edge.
 Texel[8] ClipA, ClipB;
@@ -139,9 +54,11 @@ int[ 16 ] IslandFogColors =
     0x41704e, 0x544e4c, 0x75b4d7, 0x8a8738
 };
 
-// -----------------------------------------------------------------------------
-// Projection, clipping, and drawing helpers
-// -----------------------------------------------------------------------------
+
+// =========================================================
+//      AUXILIARY SCENE RENDERING FUNCTIONS
+// =========================================================
+
 
 // Transform a camera-space corner into world coordinates for the ground visibility bounds.
 void SetFrustumCorner( int index, float side, float depth )
@@ -150,10 +67,12 @@ void SetFrustumCorner( int index, float side, float depth )
     Frustum[index].Z = CameraZ - side * YawSine   + depth * YawCosine;
 }
 
+// ---------------------------------------------------------
+
 // Clip a texture-space polygon against one viewport edge to find the portion worth drawing.
-int ClipToScreenEdge(Texel* vertices, Texel* clipped, int vertexCount, float edgeU, float edgeV, float edgeOffset)
+int ClipToScreenEdge( Texel* vertices, Texel* clipped, int vertexCount, float edgeU, float edgeV, float edgeOffset )
 {
-    if (vertexCount == 0) return 0;
+    if( vertexCount == 0 ) return 0;
     
     // Start at the closing edge so every pair of neighboring vertices is tested.
     int clippedCount = 0;
@@ -297,7 +216,7 @@ int VisiblePatchRegion( Patch* patch )
 // ---------------------------------------------------------
 
 // Draw a large patch after cropping its atlas region to reduce off-screen GPU work.
-void DrawLargePatch(Patch* patch)
+void DrawLargePatch( Patch* patch )
 {
     // Clip the texture region before submitting this individually drawn patch.
     int region = VisiblePatchRegion(patch);
@@ -318,6 +237,8 @@ float SmoothWeight(float value, float first, float last)
     if( progress >= 1.0 ) return 1.0;
     return progress * progress * (3.0 - 2.0 * progress);
 }
+
+// ---------------------------------------------------------
 
 // Trim a scanline's sample interval to the land bounds along one map axis.
 void ClipHorizonAxis(SampleRange* interval, float sampleOrigin, float sampleStep, float landMin, float landMax)
@@ -344,7 +265,7 @@ void ClipHorizonAxis(SampleRange* interval, float sampleOrigin, float sampleStep
 // ---------------------------------------------------------
 
 // Sample one distant ground row and draw consecutive matching materials as a single strip.
-void DrawHorizonBand(float sampleX, float sampleZ, float stepX, float stepZ, int screenRow, int sampleWidth)
+void DrawHorizonBand( float sampleX, float sampleZ, float stepX, float stepZ, int screenRow, int sampleWidth )
 {
     // Choose the scanline color palette by screen row. Material IDs from the
     // shared grid index this palette. The alpha byte fades runs over the patches.
@@ -474,6 +395,8 @@ void DrawHorizonBand(float sampleX, float sampleZ, float stepX, float stepZ, int
     }
 }
 
+// ---------------------------------------------------------
+
 // Draw one horizontally wrapped grain mask across the distant scanline band.
 void DrawHorizonGrainMask(int top, int offset)
 {
@@ -489,9 +412,10 @@ void DrawHorizonGrainMask(int top, int offset)
     }
 }
 
-// -----------------------------------------------------------------------------
-// Scene passes
-// -----------------------------------------------------------------------------
+// =========================================================
+//      MAIN SCENE RENDERING FUNCTIONS
+// =========================================================
+
 
 // Project visible ground tiles into the patch buffer in map order for alpha blending.
 void CollectGroundPatches()
@@ -705,6 +629,8 @@ void CollectGroundPatches()
       PeakPatches = PatchCount;
 }
 
+// ---------------------------------------------------------
+
 // Draw a wrapping atlas strip to fill one scrolling background layer.
 void DrawPanorama( int scrollOffset, int layerWidth, int screenY, int atlasY, int layerHeight )
 {
@@ -728,6 +654,8 @@ void DrawPanorama( int scrollOffset, int layerWidth, int screenY, int atlasY, in
         screenX += width;
     }
 }
+
+// ---------------------------------------------------------
 
 // Submit the ground buffer in map order, batching small patches and cropping large ones.
 void DrawGroundPatches()
@@ -782,6 +710,8 @@ void DrawGroundPatches()
     }
 }
 
+// ---------------------------------------------------------
+
 // Draw the sea gradient and inverse-project the scanlines that fill the distant ground.
 void DrawHorizonRows()
 {
@@ -822,6 +752,8 @@ void DrawHorizonRows()
     }
 }
 
+// ---------------------------------------------------------
+
 // Accumulate the grain's horizontal offset from sideways camera movement.
 void StrafeHorizonGrain(float deltaX, float deltaZ)
 {
@@ -834,6 +766,8 @@ void StrafeHorizonGrain(float deltaX, float deltaZ)
     if( HorizonGrainOffset < 0.0 )
       HorizonGrainOffset += HorizonGrainPeriodX;
 }
+
+// ---------------------------------------------------------
 
 // Blend the two grain masks over the scanlines, scrolling with heading and sideways travel.
 void DrawHorizonGrain()
@@ -880,8 +814,13 @@ void main()
     {
         select_region(i);
         int x = FirstSplatHotspotU + i * SplatAtlasStride;
-        define_region(x - SplatHalfWidth, SplatHotspotV - SplatHalfHeight,
-            x + SplatHalfWidth, SplatHotspotV + SplatHalfHeight, x, SplatHotspotV);
+        
+        define_region
+        (
+            x - SplatHalfWidth, SplatHotspotV - SplatHalfHeight,
+            x + SplatHalfWidth, SplatHotspotV + SplatHalfHeight,
+            x, SplatHotspotV
+        );
     }
     
     // Reuse the same texels with shifted hotspots for fractional Y placement.
@@ -973,7 +912,8 @@ void main()
         // Second frame: present the complete image
         // ---------------------------------------------------------
         
-        // Paint the sky and islands. The island layer scrolls twice as fast.
+        // Draw the far background over the horizon: sky and islands.
+        // The island layer scrolls twice as fast for a parallax effect.
         clear_screen(color_black);
         select_texture(TextureBackground);
         set_multiply_color(color_white);
@@ -985,15 +925,17 @@ void main()
         select_texture(TextureTerrain);
         DrawGroundPatches();
         
-        // Complete the ground with distant scanlines and grain before drawing shadows and sprites.
+        // Complete the ground with distant scanlines and grain.
         set_multiply_color(color_white);
         select_texture(TextureBackground);
         DrawHorizonRows();
         DrawHorizonGrain();
+        
+        // Draw landmark sprites with their shadows.
         DrawLandmarkShadows();
         DrawLandmarks();
         
-        // Present one complete image and wait before updating the camera again.
+        // Wait for next frame.
         CompletedFrames++;
         end_frame();
     }

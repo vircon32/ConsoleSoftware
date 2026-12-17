@@ -1,49 +1,62 @@
-// Project and draw upright scenery and its ground shadows.
+// *********************************************************
+    // include Vircon32 standard headers
+    #include "video.h"
+    #include "math.h"
+    #include "misc.h"
+    
+    // include project headers
+    #include "Mode7Ground.h"
+    #include "IslandMap.h"
+    #include "Landmarks.h"
+// *********************************************************
 
-#include "video.h"
-#include "math.h"
-#include "misc.h"
-#include "Mode7Ground.h"
-#include "IslandMap.h"
-#include "Landmarks.h"
+
+// =========================================================
+//      GLOBAL VARIABLES FOR LANDMARKS
+// =========================================================
+
 
 // Base heights in world units, before the global sprite scale is applied.
 // Entries follow the Tiled marker order, starting at RegionLighthouse.
 float[ LandmarkTypeCount ] LandmarkBaseHeights =
 {
-    LighthouseHeight, // Lighthouse
-    1.75,             // Palm
-    0.85,             // Rock
-    ShrubHeight,      // Shrub
-    LighthouseHeight, // Cape lighthouse
-    TreeHeight,       // Pine
-    TreeHeight,       // Oak
-    2.95              // Lookout
+    LighthouseHeight,   // Lighthouse
+    1.75,               // Palm
+    0.85,               // Rock
+    ShrubHeight,        // Shrub
+    LighthouseHeight,   // Cape lighthouse
+    TreeHeight,         // Pine
+    TreeHeight,         // Oak
+    2.95                // Lookout
 };
 
 // Ground radii in sprite texels, including room for the feather around the base.
 // Multiply by the sprite scale so the radius follows the size of that landmark.
 float[ LandmarkTypeCount ] LandmarkShadowRadii =
 {
-    32.0, // Lighthouse base
-    25.0, // Palm trunk and canopy
-    36.0, // Rock base
-    33.0, // Shrub spread
-    32.0, // Cape lighthouse base
-    27.0, // Pine trunk and canopy
-    31.0, // Oak trunk and canopy
-    33.0  // Lookout supports
+    32.0,   // Lighthouse base
+    25.0,   // Palm trunk and canopy
+    36.0,   // Rock base
+    33.0,   // Shrub spread
+    32.0,   // Cape lighthouse base
+    27.0,   // Pine trunk and canopy
+    31.0,   // Oak trunk and canopy
+    33.0    // Lookout supports
 };
 
 LandmarkSize[ LandmarkTypeCount ] LandmarkSizes; // Dimensions indexed relative to RegionLighthouse.
 float LandmarkRowPadding; // Maximum half width plus half a tile for row clipping.
 
-ProjectedLandmark[ IslandLandmarkSlots ] ProjectedLandmarks;     // Visible sprites in map order.
-int[ IslandLandmarkSlots ] LandmarkOrder;                        // Indices sorted far to near.
-int[ IslandLandmarkSlots ] LandmarkShiftScratch;                 // Temporary storage for moving a span of indices.
+ProjectedLandmark[ IslandLandmarkSlots ] ProjectedLandmarks;    // Visible sprites in map order.
+int[ IslandLandmarkSlots ] LandmarkOrder;                       // Indices sorted far to near.
+int[ IslandLandmarkSlots ] LandmarkShiftScratch;                // Temporary storage for moving a span of indices.
 int VisibleLandmarkCount;                                       // Active entries in both buffers.
 
-// ---------------------------------------------------------
+
+// =========================================================
+//      FUNCTIONS TO PREPARE LANDMARKS
+// =========================================================
+
 
 // Insert a projected landmark into the stable back-to-front order used to draw sprites.
 void InsertLandmarkByDepth( int index, float depth )
@@ -204,7 +217,11 @@ void CollectLandmarks()
     }
 }
 
-// ---------------------------------------------------------
+
+// =========================================================
+//      FUNCTIONS TO DRAW LANDMARKS
+// =========================================================
+
 
 // Draw the upright sprites back to front so nearby scenery covers distant scenery.
 void DrawLandmarks()

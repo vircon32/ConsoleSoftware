@@ -1,10 +1,19 @@
-// Import the two Tiled layers once, before the first camera view.
+// *********************************************************
+    // include Vircon32 standard headers
+    #include "video.h"
+    #include "math.h"
+    #include "misc.h"
+    
+    // include project headers
+    #include "Landmarks.h"
+    #include "IslandMap.h"
+// *********************************************************
 
-#include "video.h"
-#include "math.h"
-#include "misc.h"
-#include "Landmarks.h"
-#include "IslandMap.h"
+
+// =========================================================
+//      GLOBAL VARIABLES FOR THE ISLAND MAP
+// =========================================================
+
 
 // Tile IDs are stored in row-major order by tiled2vircon. The first GID
 // becomes zero, so ground materials are 0 through 3 and markers are 4 through 11.
@@ -20,6 +29,12 @@ int HorizonLandMaxX, HorizonLandMaxZ; // Exclusive end of the columns and rows c
 WorldLandmark[IslandLandmarkSlots] IslandLandmarks; // Compact list of markers in map order.
 int[IslandMapHeight + 1] LandmarkRowStarts; // First index at each row, with a final count entry.
 
+
+// =========================================================
+//      FUNCTIONS TO IMPORT THE ISLAND MAP
+// =========================================================
+
+
 // Display an import error and stop so invalid map data never reaches the renderer.
 void ShowIslandMapError( int* message )
 {
@@ -30,6 +45,8 @@ void ShowIslandMapError( int* message )
     print_at(24, 48, message);
     exit();
 }
+
+// ---------------------------------------------------------
 
 // Validate the embedded tile layers and build the padded ground grid and landmark index.
 void PrepareIslandMap()

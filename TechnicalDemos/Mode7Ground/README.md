@@ -2,7 +2,7 @@
 
 This is a tech demo that simulates a **mode 7 ground** in Vircon32. It uses pseudo-3D techniques to render an island using a tilemap imported from Tiled editor. The first layer of that tilemap defines the **ground materials**, and the second layer places **landmarks**. Those are upright objects such as trees and lighthouses. The sky and island backgrounds scroll horizontally as the camera turns. In the demo you can use the D-pad to move and turn, and also buttons L and R to move sideways.
 
-This demo is written in **C language**. Some parts also use embedded assembly to optimize critical sections. Both the code and this documentation were written with the help of AI. Find the build process and licence info at the end of this file.
+This demo is written in **C language**. Some parts also use embedded assembly to optimize critical sections. Both the code and this documentation were written with the help of AI, but the base ideas and algorithms were designed by hand. Find the build process and licence info at the end of this file.
 
 ## Contents
 
@@ -23,9 +23,9 @@ This demo is written in **C language**. Some parts also use embedded assembly to
 
 ## 1. Rendering overview
 
-Vircon32's GPU can scale and rotate rectangular texture regions. If you align the camera with the texture and don't allow it to rotate, the GPU can draw a pseudo-3D ground plane by scaling horizontal strips according to the distance. But the GPU can do none of this can be done once the camera can turns freely. And while it would be possible to drawing the whole plane pixel by pixel this would require more CPU cycles than available. Those limits put a true Mode 7 ground plane with free camera rotation out of reach for this demo.
+Vircon32's GPU can scale and rotate rectangular texture regions. If you align the camera with the texture and don't allow it to rotate, the GPU can draw a pseudo-3D ground plane by scaling horizontal strips according to the distance. But the GPU can do none of this once the camera can turns freely. And while it would be possible to draw the whole plane pixel by pixel, this would require more CPU cycles than available. Those limits mean that a true Mode 7 ground plane with free camera rotation is not doable on Vircon32.
 
-Instead, this demo draws the ground using a **tile-based approach**. However, using square tiles would mean that their shape needs to change with the camera angle. So instead, this demo places a **circular patch** at each tile center. In perspective it becomes an ellipse, and its semi-transparent edges overlap neighboring patches to cover the ground between them. The result resembles a simplified **2D Gaussian splatting**. To improve the perspective effect, the renderer also rotates each ellipse to follow the projected slant, especially near the sides of the screen.
+Instead, this demo draws the ground using a **tile-based approach**. However, using square tiles would mean that their shape needs to change with the camera angle. So instead, we place a **circular patch** at each tile center. In perspective it becomes an ellipse, and its semi-transparent edges overlap neighboring patches to cover the ground between them. The result resembles a simplified **2D Gaussian splatting**. To improve the perspective effect, the renderer also rotates each ellipse to follow the projected slant, especially near the sides of the screen.
 
 The demo deliberately updates at **30 fps**, using two console frames per camera view. It renders each view in this order.
 
@@ -36,11 +36,11 @@ The demo deliberately updates at **30 fps**, using two console frames per camera
 
 ## 2. Map and camera
 
-In the island map (Maps/IslandMap.tmx), the X axis runs across the columns and the Z axis down the rows. World coordinates are measured in tiles. The map spans 96 × 80 units, and each tile center is at `(column + 0.5, row + 0.5)`. [IslandMap.h](IslandMap.h) declares the map dimensions, and [IslandMap.c](IslandMap.c) imports the two exported layers. At startup the renderer copies the ground material IDs into a 128 × 128 grid padded with water for fast indexing. Both ground passes read this grid.
+In the island map (Maps/IslandMap.tmx), the X axis runs across the columns and the Z axis down the rows. World coordinates are measured in tiles. The map spans 96 × 80 units, and each tile center is at `(column + 0.5, row + 0.5)`. IslandMap.c imports the two layers exported from the tilemap. At startup the renderer copies the ground material IDs into a 128 × 128 grid padded with water for fast indexing.
 
-Keep both layers in CSV format. Fill each ground cell with grass, asphalt, sand, or water. Place a marker on the landmarks layer to attach a sprite to a grass or sand tile. Erase the marker to remove the sprite. The map contains 75 markers and can hold up to 80. The exporter maps an empty ground cell to the same ID as the first material, grass.
+On the first map layer, each ground cell contains one of the 4 materials: grass, asphalt, sand, or water. The second layer contains only markers for the landmarks, that will attach a sprite to a ground tile. The island map contains 75 markers and the demo can hold up to 80.
 
-The camera is level, two world units above the ground. Its focal length is 320 pixels on both axes, giving a 90° horizontal field of view. Opposite directions cancel, and diagonal movement has the same speed as movement along one axis.
+The camera view is horizontal, and it is placed two world units above the ground. Its focal length is 320 pixels on both axes, giving a 90° horizontal field of view. Opposite directions cancel, and diagonal movement has the same speed as movement along one axis.
 
 ## 3. Frame pacing
 
@@ -96,7 +96,7 @@ baseHalfWidthSq = focalRadius² * invDepthTerm
 halfWidthSq     = baseHalfWidthSq + slantX²
 ```
 
-First test the vertical span against the bottom of the screen and the start of the patch band at row 156, leaving a pixel of overlap at the band. If the rounded X center lies outside the screen, compare its squared distance to the edge with `halfWidthSq`. This tests the horizontal span without a square root. Only surviving patches get a buffer slot and go through the full scale and angle calculation.
+First the vertical span is tested against the bottom of the screen and the start of the patch band at row 156, leaving a pixel of overlap at the band. If the rounded X center lies outside the screen, the program compares its squared distance to the edge with `halfWidthSq`. This tests the horizontal span without a square root. Only surviving patches get a buffer slot and go through the full scale and angle calculation.
 
 ### 5.3 Recover the ellipse axes and angle
 
@@ -131,7 +131,7 @@ Patches whose draw scales (`scaleX` and `scaleY`) multiply to less than 12 go st
 
 ## 6. Distant ground scanlines
 
-Near the horizon, patch width falls roughly with inverse depth and patch height with inverse depth squared. The distant band uses a sea gradient at the horizon and scanlines below it. Starting at row 139, `DrawHorizonRows` takes `screenY` as the center of the row in screen pixels (`screenRow + 0.5`). It uses `Horizon` (row 134), `Focal` (320 pixels), and `CameraHeight` (two world units) to recover `depth`, the forward distance from the camera to the ground sampled by that row.
+Near the horizon, patches would quickly get very small. So instead, in this demo we just draw the upper scanlines of the ground with flat colors, pixel by pixel. The distant band uses a sea gradient at the horizon and scanlines below it. Starting at row 139, `DrawHorizonRows` uses `Horizon` (row 134), `Focal` (320 pixels), and `CameraHeight` (two world units) to recover `depth`, the forward distance from the camera to the ground sampled by that row.
 
 ```text
 depth = Focal * CameraHeight / (screenY - Horizon)
@@ -139,7 +139,7 @@ depth = Focal * CameraHeight / (screenY - Horizon)
 
 `DrawHorizonRows` computes the row's starting point and step in tile units. `DrawHorizonBand` samples the material grid and stretches a palette-tinted gray texel across each run of matching materials. The scanline pass fades over six rows starting at row 156, where the patches take over.
 
-Since the ground near the horizon is drawn with solid colores, the lack of texture in that band is very noticeable. To mask that difference we draw a fake texture effect on top of it. `DrawHorizonGrain` textures the scanline band with a full-width additive mask and a subtractive mask. The baked texture effect represents a patch grid with the same radial alpha profile as the ground textures. It includes a soft edge fade and a slight darkening near the patch transition. Both masks scroll horizontally with heading and sideways travel. Forward and backward travel leave the mask offset fixed.
+Since the ground near the horizon is drawn with solid colors, the lack of texture in that band is very noticeable. To mask that difference we draw a fake texture effect on top of it. `DrawHorizonGrain` textures the scanline band with a full-width additive mask and a subtractive mask. The baked texture effect represents a patch grid with the same radial alpha profile as the ground textures. It includes a soft edge fade and a slight darkening near the patch transition. Both masks scroll horizontally with heading and sideways travel. Forward and backward travel leave the mask offset fixed.
 
 ## 7. Landmarks and shadows
 
